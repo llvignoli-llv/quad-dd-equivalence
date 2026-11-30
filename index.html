@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QUAD / DD equivalence</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f7f8;color:#172e37;font:16px/1.5 "Segoe UI",sans-serif}header{background:#123a43;color:white;padding:30px max(5vw,18px)}h1{font-size:clamp(30px,4vw,52px);letter-spacing:-.045em;margin:0}header p{margin:4px 0;color:#d5e8e8}main{max-width:1480px;margin:auto;padding:28px 4vw;display:grid;grid-template-columns:minmax(265px,320px) minmax(0,1fr);gap:24px}h2,h3{margin:0 0 12px;line-height:1.2}h2{font-size:22px}h3{font-size:17px}form,article,figure,.card{background:white;border:1px solid #cddadd;border-radius:12px;padding:20px;margin:0}form{align-self:start}fieldset{border:0;border-bottom:1px solid #dce6e7;padding:0 0 17px;margin:0 0 18px}legend{font-size:18px;font-weight:650;margin-bottom:10px}label{display:block;font-size:14px;font-weight:600}input,select,textarea,button{font:inherit;width:100%;border:1px solid #94acb3;border-radius:5px;padding:8px;background:white;color:inherit}textarea{resize:vertical}.pair,.plots,.matrices{display:grid;grid-template-columns:1fr 1fr;gap:12px}.pair{margin-bottom:10px}small,figcaption{color:#48616a;font-size:14px}button{background:#006b66;color:white;border:none;font-weight:650;cursor:pointer}button:hover{background:#005651}.card,.plots,.matrices{margin-bottom:16px}.topline,.legend{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.tag{font-size:14px;background:#e0efec;color:#18584f;border-radius:16px;padding:3px 10px}.angles{font-size:30px;font-weight:650;color:#00645e}.legend{justify-content:flex-start;font-size:14px;margin-bottom:10px}.quad{color:#9c472b}.dd{color:#006b66}svg{display:block;width:100%;height:auto}.matrix{font-variant-numeric:tabular-nums;border-collapse:collapse;width:100%;text-align:right;margin:8px 0 16px}.matrix td{background:#f1f5f5;padding:4px}.matrix th{font-size:13px;color:#50646b}.matrix caption{text-align:left;font-weight:650}details{margin:12px 0}summary{cursor:pointer}#error{color:#8e261b}p{margin:7px 0}.stats{font-variant-numeric:tabular-nums}select,textarea{margin-bottom:6px}@media(max-width:960px){main{grid-template-columns:260px minmax(0,1fr)}.matrices,.plots{grid-template-columns:1fr}}@media(max-width:680px){main{display:block;padding:14px}form{margin-bottom:16px}}
+[hidden]{display:none!important}input[type=range]{accent-color:#006b66;padding:0}.scale{display:flex;justify-content:space-between;font-size:14px}output{font-weight:700}fieldset fieldset{border:0;margin:10px 0;padding:0}</style>
+
+<header><h1>QUAD / DD equivalence</h1><p>Laminate angles, lamination parameters and normalized stiffness</p></header>
+<main><form id="form" novalidate><fieldset><legend>Ply properties</legend>
+<label>Material input<select name="mode"><option value="full">All properties</option><option value="tsai">Tsai’s modulus · E₁ only</option></select></label>
+<label>E₁ (GPa)<input name="E1" type="number" step="any" value="119"></label>
+<fieldset id="full"><div class="pair"><label>E₂ (GPa)<input name="E2" type="number" step="any" value="9.8"></label><label>G₁₂ (GPa)<input name="G" type="number" step="any" value="4.7"></label></div><label>ν₁₂<input name="nu" type="number" step="any" value="0.316"></label></fieldset>
+<p id="tsai" hidden><small>Master ply: E₁* = 0.880, E₂* = 0.052, G₁₂* = 0.031, ν₁₂ = 0.320. Scale factor Tr = E₁ / E₁*.</small></p>
+<label>Reference ply thickness (mm)<input name="t" type="number" step="any" value="0.183"></label></fieldset>
+<fieldset><legend>Stacking sequence</legend><label>QUAD half-stack (degrees)<textarea name="half" rows="2">45 0 0 -45 0 0 -45 0 45 90</textarea></label><small>List plies from the bottom face to the midplane. The other half is mirrored.</small>
+<label style="margin-top:12px">DD block<select name="block"><option value="1,-2,-1,2">[+Φ / −Ψ / −Φ / +Ψ]</option><option value="1,-1,2,-2">[+Φ / −Φ / +Ψ / −Ψ]</option><option value="1,2,-2,-1">[+Φ / +Ψ / −Ψ / −Φ]</option><option value="custom">Custom order</option></select></label><label id="customLabel" hidden>Order of Φ, −Φ, Ψ and −Ψ<input name="custom" value="Φ -Ψ -Φ Ψ"></label></fieldset>
+<fieldset><legend>Equivalence criterion</legend><label>In-plane weight p &nbsp; <output id="weight">1.00</output><input name="p" type="range" min="0" max="1" step="0.05" value="1"></label><div class="scale"><span>0 · Bending</span><span>1 · In-plane</span></div><small>Pᵢ = pVᵢ + (1 − p)Wᵢ</small></fieldset>
+<button>Calculate equivalence</button><p role="alert" id="error"></p></form><section id="result" aria-live="polite"></section></main><script>// Coordenada normalizada s = z/h, crescente na ordem da lista.
+function laminate(angles, {E1,E2,G,nu}) {
+  const d=1-nu*nu*E2/E1, q=E1/d, r=E2/d, k=nu*r;
+  const A=Array(6).fill(0), B=A.slice(), D=A.slice(), V=[0,0], W=[0,0];
+  angles.forEach((angle,i)=>{
+    const a=angle*Math.PI/180, m=Math.cos(a), n=Math.sin(a);
+    const u=m*m, v=n*n, uv=u*v, g=k+2*G;
+    // Ordem de Voigt 11, 12, 16, 22, 26, 66. Cisalhamento de engenharia.
+    const Q=[q*u*u+2*g*uv+r*v*v,(q+r-4*G)*uv+k*(u*u+v*v),
+      m*n*((q-g)*u-(r-g)*v),q*v*v+2*g*uv+r*u*u,
+      m*n*((q-g)*v-(r-g)*u),(q+r-2*k-2*G)*uv+G*(u*u+v*v)];
+    const lo=i/angles.length-.5, hi=(i+1)/angles.length-.5;
+    const wa=hi-lo, wb=2*wa*(hi+lo), wd=4*wa*(hi*hi+hi*lo+lo*lo);
+    Q.forEach((x,j)=>{ A[j]+=wa*x; B[j]+=wb*x; D[j]+=wd*x; });
+    [Math.cos(2*a),Math.cos(4*a)].forEach((x,j)=>{ V[j]+=wa*x; W[j]+=wd*x; });
+  });
+  return {A,B,D,V,W};
+}
+
+// Zeros reais de y³ + b y + c em [-1,1], isolados por seus pontos críticos.
+function candidates(b,c) {
+  const f=y=>y*y*y+b*y+c, split=[-1,1];
+  if(b<0 && -b<3){const s=Math.sqrt(-b/3);split.splice(1,0,-s,s);}
+  const result=split.slice();
+  for(let i=1;i<split.length;i++){
+    let lo=split[i-1], hi=split[i];
+    if(f(lo)*f(hi)>=0)continue;
+    for(let j=0;j<60;j++){
+      const mid=(lo+hi)/2;
+      if(f(lo)*f(mid)<=0)hi=mid;else lo=mid;
+    }
+    result.push((lo+hi)/2);
+  }
+  return result;
+}
+
+function equivalent(P){
+  const [u,v]=P, s=Math.sqrt(Math.max(0,(1+v)/2-u*u));
+  let x=u+s,y=u-s;
+  const exact=x<=1+1e-12 && y>=-1-1e-12;
+  if(!exact){
+    let best=Infinity;
+    for(const edge of [1,-1]){
+      for(const t of candidates(.125-v,(edge-2*u)/8)){
+        const err=Math.hypot((edge+t)/2-u,t*t-v);
+        if(err<best){best=err; x=edge; y=t;}
+      }
+    }
+  }
+  const angle=t=>Math.acos(Math.max(-1,Math.min(1,t)))*90/Math.PI;
+  return {phi:angle(x),psi:angle(y),exact};
+}
+</script><script>const form=document.querySelector('form'), result=document.querySelector('#result');
+const fmt=(x,n=4)=>(Math.abs(x)<0.5*10**-n?0:x).toLocaleString('en-US',{minimumFractionDigits:n,maximumFractionDigits:n});
+const pair=a=>a.map(x=>fmt(x)).join(' ; ');
+function plot(key,q,d){
+  const X=x=>148+103*x,Y=y=>125-103*y;
+  const pts=(xs,f)=>xs.map(x=>X(x)+','+Y(f(x))).join(' ');
+  const xs=Array.from({length:201},(_,i)=>i/100-1);
+  const lower=x=>2*x*x-1,upper=x=>(2*Math.abs(x)-1)**2;
+  const grid=[-1,-.5,0,.5,1].map(t=>`<path d="M${X(t)} 22v206M45 ${Y(t)}h206" stroke="${t===0?'#93a9ad':'#dfe7e8'}"/><text x="${X(t)}" y="246" text-anchor="middle">${fmt(t,t%1?1:0)}</text><text x="37" y="${Y(t)+4}" text-anchor="end">${fmt(t,t%1?1:0)}</text>`).join('');
+  return `<figure><h3>${key}₁–${key}₂ plane</h3><svg viewBox="0 0 292 268" role="img" aria-label="Lamination parameter plane. Coordinates are listed below."><g font-size="13" fill="#496169"><polygon fill="#d8ece7" points="${pts(xs,lower)} ${pts(xs.slice().reverse(),upper)}"/>${grid}<polyline points="${pts(xs,lower)}" fill="none" stroke="#499085"/><polyline points="${pts(xs,upper)}" fill="none" stroke="#499085"/><text x="260" y="231">${key}₁</text><text x="36" y="15">${key}₂</text></g><path d="M${X(q[0])} ${Y(q[1])-7}l7 7 -7 7 -7 -7z" fill="white" stroke="#a54c2e" stroke-width="2.5"/><circle cx="${X(d[0])}" cy="${Y(d[1])}" r="3.7" fill="#006961"/></svg><figcaption><b class="quad">◇ QUAD</b> (${pair(q)})<br><b class="dd">● DD</b> (${pair(d)})</figcaption></figure>`;
+}
+function matrices(name,lam){
+  const layout=[[0,1,2],[1,3,4],[2,4,5]];
+  return '<article><h2>'+name+'</h2>'+['A','B','D'].map(key=>`<table class="matrix"><caption>${key}* (GPa)</caption><thead><tr><th></th><th>x</th><th>y</th><th>xy</th></tr></thead><tbody>${layout.map((row,i)=>'<tr><th>'+['x','y','xy'][i]+'</th>'+row.map(j=>'<td>'+fmt(lam[key][j],3)+'</td>').join('')+'</tr>').join('')}</tbody></table>`).join('')+'</article>';
+}
+function compute(){
+  const data=new FormData(form), mat={};
+  for(const key of ['E1','E2','G','nu','t','p'])mat[key]=form.elements[key].valueAsNumber;
+  if(data.get('mode')==='tsai'){
+    const trace=mat.E1/0.880;
+    mat.E2=0.052*trace; mat.G=0.031*trace; mat.nu=0.320;
+  }
+  if(!Object.values(mat).every(Number.isFinite)||Math.min(mat.E1,mat.E2,mat.G,mat.t)<=0||mat.nu**2*mat.E2>=mat.E1)throw Error('Enter valid moduli and ply thickness. The material must satisfy 1 − ν₁₂² E₂/E₁ > 0.');
+  const half=data.get('half').trim().split(/[\s,;/]+/).map(v=>v===''?NaN:Number(v.replace('−','-')));
+  if(!half.every(x=>[0,45,-45,90,-90].includes(x)))throw Error('Enter a QUAD half-stack using 0, ±45 or ±90 degrees.');
+  let block=data.get('block').split(',').map(Number);
+  if(data.get('block')==='custom'){
+    const tok=data.get('custom').trim().toUpperCase().replaceAll('−','-').replaceAll('+','').split(/[\s,/;]+/);
+    block=tok.map(v=>({'Φ':1,'-Φ':-1,'Ψ':2,'-Ψ':-2})[v]);
+    if(block.length!==4||![1,-1,2,-2].every(v=>block.includes(v)))throw Error('Include Φ, −Φ, Ψ and −Ψ exactly once each.');
+  }
+  const quad=half.concat(half.slice().reverse()),q=laminate(quad,mat);
+  const target=q.V.map((v,i)=>mat.p*v+(1-mat.p)*q.W[i]);
+  const {phi,psi,exact}=equivalent(target);
+  const unit=block.map(v=>Math.sign(v)*(Math.abs(v)===1?phi:psi));
+  const repeats=Math.max(1,Math.round(quad.length/4));
+  const h=mat.t*quad.length, ddPly=h/(4*repeats);
+  const d=laminate(Array.from({length:4*repeats},(_,i)=>unit[i%4]),mat);
+  const residual=Math.hypot(...d.V.map((v,i)=>mat.p*v+(1-mat.p)*d.W[i]-target[i]));
+  const homError=Math.hypot(...d.V.map((v,i)=>v-target[i]));
+  result.innerHTML=`<div class="card"><div class="topline"><h2>Equivalent DD laminate</h2><span class="tag">${exact?'Exact':'Approximate'} homogenized solution</span></div><div class="angles">Φ = ${fmt(phi,2)}° &nbsp; Ψ = ${fmt(psi,2)}°</div><p>[${unit.map(a=>fmt(a,2)+'°').join(' / ')}] × ${repeats}</p><small>DD repetitions: <b>${repeats}</b> · QUAD: ${quad.length} plies · DD: ${4*repeats} plies<br>Matched total thickness: ${fmt(h,4)} mm · DD ply thickness: ${fmt(ddPly,5)} mm ${quad.length%4?'(adjusted to preserve total thickness)':''}</small><p><small>${data.get('mode')==='tsai'?'Tsai estimate · E₂ = '+fmt(mat.E2,3)+' GPa · G₁₂ = '+fmt(mat.G,3)+' GPa · ν₁₂ = 0.320':''}</small></p><hr><p class="stats">Target P = (${pair(target)}) · Distance to homogenized DD = ${fmt(homError,5)}</p><small>Distance to the actual DD stack under the selected criterion = ${fmt(residual,5)}. Angles use the homogenized DD model. Plots and matrices use the actual ply order.</small></div><h2>Lamination parameters</h2><div class="legend">Shading marks the admissible region for the homogenized DD.</div><div class="plots">${plot('V',q.V,d.V)}${plot('W',q.W,d.W)}</div><h2>Normalized stiffness</h2><p>A* = A/h · B* = 4B/h² · D* = 12D/h³</p><div class="matrices">${matrices('QUAD',q)}${matrices('DD',d)}</div><small>Equivalence method by Vignoli and Cimini Jr., Section 2, Eqs. (7)–(26). Matrices use classical lamination theory with engineering shear strain.</small>`;
+}
+function render(){const e=document.querySelector('#error');e.textContent='';try{compute()}catch(err){result.replaceChildren();e.textContent=err.message}}
+form.addEventListener('submit',e=>{e.preventDefault();render()});
+function update(){
+  const tsai=form.elements.mode.value==='tsai';
+  document.querySelector('#full').hidden=tsai;
+  document.querySelector('#full').disabled=tsai;
+  document.querySelector('#tsai').hidden=!tsai;
+  document.querySelector('#customLabel').hidden=form.elements.block.value!=='custom';
+  document.querySelector('#weight').textContent=Number(form.elements.p.value).toFixed(2);
+  render();
+}
+form.addEventListener('input',update);
+update();
+</script></html>
